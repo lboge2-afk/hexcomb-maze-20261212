@@ -37,15 +37,44 @@ export function roundRect(ctx, x, y, width, height, radius) {
 
 function statPill(ctx, x, label, value, accent) {
   const width = 106;
+  ctx.save();
+  ctx.shadowColor = 'rgba(146, 90, 16, 0.3)';
+  ctx.shadowBlur = 9;
+  ctx.shadowOffsetY = 3;
   roundRect(ctx, x, 14, width, 52, 14);
-  ctx.fillStyle = PALETTE.paper;
+  const pillGrad = ctx.createLinearGradient(0, 14, 0, 66);
+  pillGrad.addColorStop(0, '#fffef8');
+  pillGrad.addColorStop(1, '#fdf0cd');
+  ctx.fillStyle = pillGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(146, 90, 16, 0.35)';
+  ctx.restore();
+  roundRect(ctx, x, 14, width, 52, 14);
+  ctx.strokeStyle = 'rgba(146, 90, 16, 0.4)';
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = accent;
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x + 14, 20);
+  ctx.lineTo(x + width - 14, 20);
+  ctx.stroke();
+  // Glossy accent bead in a wax ring.
+  ctx.strokeStyle = 'rgba(146, 90, 16, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x + 18, 40, 9, 0, Math.PI * 2);
+  ctx.stroke();
+  const beadGrad = ctx.createRadialGradient(x + 15, 36, 1, x + 18, 40, 8);
+  beadGrad.addColorStop(0, '#ffffff');
+  beadGrad.addColorStop(0.35, accent);
+  beadGrad.addColorStop(1, accent);
+  ctx.fillStyle = beadGrad;
   ctx.beginPath();
   ctx.arc(x + 18, 40, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(x + 15.5, 37, 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.textAlign = 'left';
   ctx.fillStyle = PALETTE.softInk;
@@ -59,8 +88,13 @@ function statPill(ctx, x, label, value, accent) {
 
 export function drawTopBar(ctx, game) {
   ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.ink;
   ctx.font = '900 34px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(217, 119, 6, 0.35)';
+  ctx.fillText('HEXCOMB', 24, 45);
+  const titleGrad = ctx.createLinearGradient(0, 12, 0, 44);
+  titleGrad.addColorStop(0, '#7c4a12');
+  titleGrad.addColorStop(1, '#2e1a05');
+  ctx.fillStyle = titleGrad;
   ctx.fillText('HEXCOMB', 22, 42);
   ctx.fillStyle = PALETTE.softInk;
   ctx.font = '700 15px system-ui, sans-serif';
@@ -78,16 +112,58 @@ export function drawTopBar(ctx, game) {
 }
 
 function panel(ctx, x, y, width, height, title) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(146, 90, 16, 0.26)';
+  ctx.shadowBlur = 13;
+  ctx.shadowOffsetY = 4;
   roundRect(ctx, x, y, width, height, 18);
-  ctx.fillStyle = 'rgba(255, 253, 244, 0.92)';
+  const panelGrad = ctx.createLinearGradient(0, y, 0, y + height);
+  panelGrad.addColorStop(0, 'rgba(255, 254, 248, 0.96)');
+  panelGrad.addColorStop(1, 'rgba(253, 240, 205, 0.94)');
+  ctx.fillStyle = panelGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(146, 90, 16, 0.35)';
+  ctx.restore();
+  // Paper grain: faint fibres and specks clipped inside the panel.
+  ctx.save();
+  roundRect(ctx, x, y, width, height, 18);
+  ctx.clip();
+  for (let i = 0; i < 70; i++) {
+    const gx = x + ((i * 137) % width);
+    const gy = y + ((i * 89) % height);
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(217,119,6,0.1)' : 'rgba(146,90,16,0.07)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + 7 + (i % 4) * 3, gy + ((i % 5) - 2));
+    ctx.stroke();
+  }
+  const sheen = ctx.createLinearGradient(x, y, x + width, y + height);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.35)');
+  sheen.addColorStop(0.4, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(x, y, width, height);
+  ctx.restore();
+  roundRect(ctx, x, y, width, height, 18);
+  ctx.strokeStyle = 'rgba(146, 90, 16, 0.42)';
   ctx.lineWidth = 2;
   ctx.stroke();
+  roundRect(ctx, x + 5, y + 5, width - 10, height - 10, 14);
+  ctx.strokeStyle = 'rgba(217, 119, 6, 0.2)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  // Title with a honey underline tick.
   ctx.textAlign = 'left';
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '800 16px system-ui, sans-serif';
   ctx.fillText(title, x + 18, y + 30);
+  const titleWidth = ctx.measureText(title).width;
+  ctx.strokeStyle = PALETTE.honey;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + 18, y + 37);
+  ctx.lineTo(x + 18 + Math.min(titleWidth, 120), y + 37);
+  ctx.stroke();
 }
 
 /** The inset map: explored cells fill with gold as the bee walks. */
@@ -107,11 +183,29 @@ function drawCombMap(ctx, game, x, y, width, height, now) {
     });
     ctx.closePath();
     const id = cellId(cell);
-    if (id === cellId(game.comb.exit)) ctx.fillStyle = PALETTE.honey;
-    else if (game.collapsed.has(id)) ctx.fillStyle = '#5b3a0e';
-    else if (game.explored.has(id)) ctx.fillStyle = PALETTE.gold;
-    else ctx.fillStyle = '#f3e2b3';
+    const cellGrad = ctx.createLinearGradient(0, centreY + point.y - size, 0, centreY + point.y + size);
+    if (id === cellId(game.comb.exit)) {
+      cellGrad.addColorStop(0, '#fde68a');
+      cellGrad.addColorStop(1, PALETTE.amber);
+    } else if (game.collapsed.has(id)) {
+      cellGrad.addColorStop(0, '#7c4a12');
+      cellGrad.addColorStop(1, '#3f2708');
+    } else if (game.explored.has(id)) {
+      cellGrad.addColorStop(0, '#fde68a');
+      cellGrad.addColorStop(0.6, PALETTE.gold);
+      cellGrad.addColorStop(1, '#d97706');
+    } else {
+      cellGrad.addColorStop(0, '#fdf0cd');
+      cellGrad.addColorStop(1, '#ecd9a8');
+    }
+    ctx.fillStyle = cellGrad;
     ctx.fill();
+    if (game.explored.has(id) && id !== cellId(game.comb.exit)) {
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.arc(centreX + point.x - size * 0.25, centreY + point.y - size * 0.3, Math.max(1, size * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.strokeStyle = 'rgba(124, 74, 18, 0.45)';
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -162,13 +256,39 @@ function drawCombMap(ctx, game, x, y, width, height, now) {
   ctx.fillText('HIVE', tagX + tagWidth / 2, tagY + 13);
   ctx.textAlign = 'left';
   const beePoint = cellToPixel(game.bee, size);
+  const beeX = centreX + beePoint.x;
+  const beeY = centreY + beePoint.y;
+  const beeR = Math.max(6, size * 0.55);
+  ctx.strokeStyle = 'rgba(217, 119, 6, 0.65)';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(centreX + beePoint.x, centreY + beePoint.y, Math.max(4, size * 0.42), 0, Math.PI * 2);
-  ctx.fillStyle = PALETTE.ink;
+  ctx.arc(beeX, beeY, beeR * 1.25 * ringPulse, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(beeX - beeR * 0.2, beeY + side * beeR * 0.55, beeR * 0.55, beeR * 0.28, side * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const beeGrad = ctx.createLinearGradient(0, beeY - beeR, 0, beeY + beeR);
+  beeGrad.addColorStop(0, '#fef08a');
+  beeGrad.addColorStop(1, '#eab308');
+  ctx.fillStyle = beeGrad;
+  ctx.beginPath();
+  ctx.ellipse(beeX, beeY, beeR * 0.95, beeR * 0.75, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.beginPath();
-  ctx.arc(centreX + beePoint.x, centreY + beePoint.y, Math.max(2, size * 0.2), 0, Math.PI * 2);
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.ink;
+  for (const offset of [-0.35, 0.05]) {
+    ctx.beginPath();
+    ctx.ellipse(beeX + offset * beeR, beeY, beeR * 0.18, beeR * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(beeX + beeR * 0.45, beeY - beeR * 0.2, beeR * 0.16, 0, Math.PI * 2);
   ctx.fill();
   const exploredShare = Math.round((game.explored.size / game.comb.cells.length) * 100);
   ctx.fillStyle = PALETTE.softInk;
@@ -186,13 +306,35 @@ function drawCompass(ctx, game, x, y, width, height, now) {
   const angle = Math.atan2(1.5 * dr, Math.sqrt(3) * (dq + dr / 2));
   const centreX = x + 62;
   const centreY = y + height / 2 + 18;
+  ctx.save();
+  ctx.shadowColor = 'rgba(146, 90, 16, 0.35)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
   ctx.beginPath();
   ctx.arc(centreX, centreY, 29, 0, Math.PI * 2);
-  ctx.fillStyle = PALETTE.wax;
+  const compassGrad = ctx.createRadialGradient(centreX - 10, centreY - 12, 2, centreX, centreY, 30);
+  compassGrad.addColorStop(0, '#fffbeb');
+  compassGrad.addColorStop(0.7, PALETTE.wax);
+  compassGrad.addColorStop(1, '#f3d98b');
+  ctx.fillStyle = compassGrad;
   ctx.fill();
+  ctx.restore();
   ctx.strokeStyle = PALETTE.amber;
   ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(centreX, centreY, 29, 0, Math.PI * 2);
   ctx.stroke();
+  // Six tick marks for the six hex ways home.
+  ctx.strokeStyle = 'rgba(146, 90, 16, 0.65)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const tickAngle = (i / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(centreX + Math.cos(tickAngle) * 23, centreY + Math.sin(tickAngle) * 23);
+    ctx.lineTo(centreX + Math.cos(tickAngle) * 27, centreY + Math.sin(tickAngle) * 27);
+    ctx.stroke();
+  }
   const pulse = 1 + Math.sin(now / 280) * 0.08;
   ctx.save();
   ctx.translate(centreX, centreY);
@@ -204,9 +346,23 @@ function drawCompass(ctx, game, x, y, width, height, now) {
   ctx.lineTo(-2, 0);
   ctx.lineTo(-8, 11);
   ctx.closePath();
-  ctx.fillStyle = PALETTE.amber;
+  const arrowGrad = ctx.createLinearGradient(-8, 0, 26, 0);
+  arrowGrad.addColorStop(0, '#b45309');
+  arrowGrad.addColorStop(1, '#f59e0b');
+  ctx.fillStyle = arrowGrad;
   ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.7)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
   ctx.restore();
+  ctx.fillStyle = PALETTE.ink;
+  ctx.beginPath();
+  ctx.arc(centreX, centreY, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(centreX - 1.2, centreY - 1.2, 1.4, 0, Math.PI * 2);
+  ctx.fill();
   const away = hexDistance(game.bee, game.comb.exit);
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '800 21px system-ui, sans-serif';
@@ -217,6 +373,17 @@ function drawCompass(ctx, game, x, y, width, height, now) {
 }
 
 function legendRow(ctx, x, y, drawIcon, label) {
+  // Each icon sits in a little wax medallion so the legend scans fast.
+  const medallion = ctx.createRadialGradient(x + 10, y - 5, 1, x + 14, y, 17);
+  medallion.addColorStop(0, '#fffbeb');
+  medallion.addColorStop(1, '#fde9b8');
+  ctx.fillStyle = medallion;
+  ctx.beginPath();
+  ctx.arc(x + 14, y, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(217, 119, 6, 0.35)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
   drawIcon(x + 14, y);
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '600 14px system-ui, sans-serif';
@@ -307,12 +474,31 @@ function drawLegend(ctx, game, x, y, width, height) {
       ctx.fill();
     }, 'honey current — carries you one cell'],
     [(cx, cy) => {
-      ctx.fillStyle = PALETTE.wasp;
+      ctx.fillStyle = 'rgba(254, 226, 226, 0.95)';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(cx - 2, cy + side * 8, 9, 4, side * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const waspGrad = ctx.createLinearGradient(0, cy - 9, 0, cy + 9);
+      waspGrad.addColorStop(0, '#fdba74');
+      waspGrad.addColorStop(1, '#c2410c');
+      ctx.fillStyle = waspGrad;
       ctx.beginPath();
       ctx.ellipse(cx, cy, 13, 9, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(cx - 3, cy - 9, 5, 18);
+      for (const offset of [-7, -1, 5]) ctx.fillRect(cx + offset, cy - 8, 3.4, 16);
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, cy);
+      ctx.lineTo(cx - 15, cy + 2.5);
+      ctx.lineTo(cx - 15, cy - 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.arc(cx + 9, cy - 2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }, 'wasp — a sting adds 5 seconds'],
   ];
   rows.forEach(([icon, label], index) => legendRow(ctx, x + 14, y + 52 + index * 27, icon, label));
@@ -342,14 +528,30 @@ export function drawSidebar(ctx, game, now) {
 export function drawMessage(ctx, game) {
   if (!game.message || game.messageT <= 0) return;
   ctx.font = '700 17px system-ui, sans-serif';
-  const width = ctx.measureText(game.message).width + 36;
+  const width = ctx.measureText(game.message).width + 58;
   const x = BOARD_AREA.x + (BOARD_AREA.width - width) / 2;
   const y = BOARD_AREA.y + BOARD_AREA.height - 52;
+  ctx.save();
+  ctx.shadowColor = 'rgba(46, 26, 5, 0.4)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 4;
   roundRect(ctx, x, y, width, 40, 20);
-  ctx.fillStyle = 'rgba(74, 44, 10, 0.88)';
+  const messageGrad = ctx.createLinearGradient(0, y, 0, y + 40);
+  messageGrad.addColorStop(0, 'rgba(124, 74, 18, 0.94)');
+  messageGrad.addColorStop(1, 'rgba(58, 36, 8, 0.94)');
+  ctx.fillStyle = messageGrad;
+  ctx.fill();
+  ctx.restore();
+  roundRect(ctx, x, y, width, 40, 20);
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.fillStyle = PALETTE.gold;
+  ctx.beginPath();
+  ctx.arc(x + 18, y + 20, 4, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#fff6dd';
   ctx.textAlign = 'center';
-  ctx.fillText(game.message, x + width / 2, y + 26);
+  ctx.fillText(game.message, x + width / 2 + 9, y + 26);
   ctx.textAlign = 'left';
 }
