@@ -122,6 +122,30 @@ function waspPatrol(comb, random, length) {
   return route;
 }
 
+/**
+ * Par in counted steps: the cheapest route home where stepping into
+ * sticky honey costs its extra step, so three stars stay reachable.
+ */
+function weightedPar(comb) {
+  const sticky = new Set(comb.sticky.map(cellId));
+  const dist = new Map([[cellId(comb.start), 0]]);
+  const queue = [[0, comb.start]];
+  while (queue.length > 0) {
+    queue.sort((a, b) => a[0] - b[0]);
+    const [cost, current] = queue.shift();
+    if (cost > dist.get(cellId(current))) continue;
+    for (const { cell } of neighborsOf(current)) {
+      if (!comb.cellSet.has(cellId(cell)) || !isOpenBetween(comb, current, cell)) continue;
+      const nextCost = cost + 1 + (sticky.has(cellId(cell)) ? 1 : 0);
+      if (nextCost < (dist.get(cellId(cell)) ?? Infinity)) {
+        dist.set(cellId(cell), nextCost);
+        queue.push([nextCost, cell]);
+      }
+    }
+  }
+  return dist.get(cellId(comb.exit)) ?? 0;
+}
+
 export function generateComb(level) {
   const random = seededRandom(level.seed);
   const cells = combCells(level.radius);
@@ -157,7 +181,6 @@ export function generateComb(level) {
   }
   const comb = { level, cells, cellSet, start, exit, openEdges, waxEdges, sticky: [], pollen: [], waspPath: [] };
   const route = shortestPath(comb, start, exit);
-  comb.par = route ? route.length - 1 : 0;
   const onRoute = new Set((route || []).map(cellId));
   const scatterPool = shuffled(
     cells.filter((cell) => cellId(cell) !== cellId(start) && cellId(cell) !== cellId(exit)),
@@ -180,6 +203,7 @@ export function generateComb(level) {
   };
   comb.sticky = scatter(level.sticky, true);
   comb.pollen = scatter(level.pollen, true);
+  comb.par = weightedPar(comb);
   comb.waspPath = level.wasps > 0 ? waspPatrol(comb, random, 7 + level.radius) : [];
   comb.secondWaspPath = level.wasps > 1 ? waspPatrol(comb, random, 6 + level.radius) : [];
   return comb;
