@@ -1,4 +1,5 @@
-// Board rendering: the honeycomb itself, walls and wax, the bee and
+// Board rendering: the honeycomb itself, walls and wax, cracked cells
+// and the holes they leave, honey currents, nectar drops, the bee and
 // the wasps, plus the title, pause and level-complete screens. All art
 // is drawn with canvas paths; there are no image files in the game.
 import { DIRS, addCell, cellId, cellToPixel, hexCorners } from './hex.js';
@@ -51,6 +52,13 @@ function openDegree(game, cell) {
   }).length;
 }
 
+/** Deterministic 0..1 hash of a cell, for drips and decoration. */
+function cellHash(cell, salt = 0) {
+  let h = (cell.q * 374761393 + cell.r * 668265263 + salt * 974634211) ^ 0x5bf03635;
+  h = Math.imul(h ^ (h >> 13), 1274126177);
+  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+}
+
 function drawCells(ctx, game, transform, now) {
   const { size, centreX, centreY } = transform;
   for (const cell of game.comb.cells) {
@@ -59,8 +67,11 @@ function drawCells(ctx, game, transform, now) {
     const cy = centreY + point.y;
     const id = cellId(cell);
     const visited = (game.visitCounts.get(id) || 0) > 0;
+    const collapsed = game.collapsed.has(id);
     hexPath(ctx, cx, cy, size * 0.985);
-    if (id === cellId(game.comb.exit)) {
+    if (collapsed) {
+      ctx.fillStyle = '#8a5a24';
+    } else if (id === cellId(game.comb.exit)) {
       const pulse = 0.75 + Math.sin(now / 240) * 0.25;
       ctx.fillStyle = `rgba(245, 158, 11, ${0.55 + pulse * 0.4})`;
     } else if (visited && openDegree(game, cell) <= 1 && id !== cellId(game.comb.start)) {
@@ -76,6 +87,65 @@ function drawCells(ctx, game, transform, now) {
     ctx.strokeStyle = 'rgba(180, 120, 30, 0.25)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+    if (collapsed) {
+      // A dark hole where the comb gave way, rimmed with broken wax.
+      ctx.fillStyle = '#4a2c0a';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + size * 0.05, size * 0.62, size * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2e1a05';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + size * 0.1, size * 0.44, size * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.8)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const angle = cellHash(cell, i + 7) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(angle) * size * 0.5, cy + Math.sin(angle) * size * 0.42);
+        ctx.lineTo(cx + Math.cos(angle) * size * 0.85, cy + Math.sin(angle) * size * 0.72);
+        ctx.stroke();
+      }
+      continue;
+    }
+    if (game.crackedLeft.has(id)) {
+      // Hairline fractures spidering out from the middle over a dull
+      // patch: this cell will not hold the bee twice.
+      hexPath(ctx, cx, cy, size * 0.985);
+      ctx.fillStyle = 'rgba(180, 120, 60, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.95)';
+      ctx.lineWidth = Math.max(2.2, size * 0.06);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const angle = cellHash(cell, i + 3) * Math.PI * 2;
+        const bend = angle + (cellHash(cell, i + 11) - 0.5) * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(angle) * size * 0.42, cy + Math.sin(angle) * size * 0.42);
+        ctx.lineTo(
+          cx + Math.cos(angle) * size * 0.42 + Math.cos(bend) * size * 0.4,
+          cy + Math.sin(angle) * size * 0.42 + Math.sin(bend) * size * 0.4,
+        );
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(146, 64, 14, 0.9)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.07, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (cellHash(cell) < 0.16 && id !== cellId(game.comb.exit)) {
+      // A stray drip of honey drying on the comb floor.
+      const dx = (cellHash(cell, 21) - 0.5) * size * 0.7;
+      const dy = size * 0.34 + cellHash(cell, 22) * size * 0.2;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(cx + dx, cy + dy, size * 0.13, size * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath();
+      ctx.arc(cx + dx - size * 0.04, cy + dy - size * 0.03, size * 0.035, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (visited && id !== cellId(game.comb.exit)) {
       ctx.fillStyle = 'rgba(180, 83, 9, 0.75)';
       ctx.beginPath();
@@ -95,7 +165,7 @@ function drawCells(ctx, game, transform, now) {
   }
 }
 
-function drawStickyAndPollen(ctx, game, transform, now) {
+function drawPickupsAndCurrents(ctx, game, transform, now) {
   const { size, centreX, centreY } = transform;
   for (const id of game.stickyLeft) {
     const [q, r] = id.split(',').map(Number);
@@ -128,12 +198,87 @@ function drawStickyAndPollen(ctx, game, transform, now) {
     ctx.arc(cx, cy, size * 0.2, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Nectar drops: fat amber teardrops with a pulsing ring, worth
+  // chaining before the combo window closes.
+  for (const id of game.nectarLeft) {
+    const [q, r] = id.split(',').map(Number);
+    const point = cellToPixel({ q, r }, size);
+    const cx = centreX + point.x;
+    const cy = centreY + point.y + Math.sin(now / 360 + q * 1.7) * 2.5;
+    const ringPulse = 1 + Math.sin(now / 300 + r) * 0.14;
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + size * 0.34, size * 0.42 * ringPulse, size * 0.16 * ringPulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const drop = ctx.createLinearGradient(0, cy - size * 0.52, 0, cy + size * 0.4);
+    drop.addColorStop(0, '#fdba74');
+    drop.addColorStop(0.55, PALETTE.nectar);
+    drop.addColorStop(1, '#c2410c');
+    ctx.fillStyle = drop;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - size * 0.54);
+    ctx.bezierCurveTo(cx + size * 0.4, cy - size * 0.08, cx + size * 0.44, cy + size * 0.14, cx + size * 0.3, cy + size * 0.3);
+    ctx.bezierCurveTo(cx + size * 0.16, cy + size * 0.46, cx - size * 0.16, cy + size * 0.46, cx - size * 0.3, cy + size * 0.3);
+    ctx.bezierCurveTo(cx - size * 0.44, cy + size * 0.14, cx - size * 0.4, cy - size * 0.08, cx, cy - size * 0.54);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(154, 52, 18, 0.65)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.ellipse(cx - size * 0.14, cy + size * 0.08, size * 0.09, size * 0.16, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Honey currents: a bold flow arrow with two streaming side lines,
+  // pointing the way the bee will be carried.
+  for (const { cell, dirIndex } of game.comb.currents) {
+    if (game.collapsed.has(cellId(cell))) continue;
+    const point = cellToPixel(cell, size);
+    const cx = centreX + point.x;
+    const cy = centreY + point.y;
+    const angle = DIR_ANGLES[dirIndex];
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    const drift = Math.sin(now / 260 + cell.q) * size * 0.05;
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.5)';
+    ctx.lineWidth = Math.max(2, size * 0.07);
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.52 + drift, side * size * 0.34);
+      ctx.quadraticCurveTo(0, side * size * 0.44, size * 0.4 + drift, side * size * 0.3);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 246, 221, 0.9)';
+    ctx.lineWidth = Math.max(5, size * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.46, 0);
+    ctx.lineTo(size * 0.3, 0);
+    ctx.stroke();
+    ctx.strokeStyle = PALETTE.amber;
+    ctx.lineWidth = Math.max(3.5, size * 0.13);
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.46, 0);
+    ctx.lineTo(size * 0.3, 0);
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.amber;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.62, 0);
+    ctx.lineTo(size * 0.22, -size * 0.26);
+    ctx.lineTo(size * 0.22, size * 0.26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawWalls(ctx, game, transform) {
   const { size, centreX, centreY } = transform;
   ctx.lineCap = 'round';
   const drawn = new Set();
+  const segments = [];
   for (const cell of game.comb.cells) {
     const point = cellToPixel(cell, size);
     const corners = hexCorners(centreX + point.x, centreY + point.y, size);
@@ -147,23 +292,35 @@ function drawWalls(ctx, game, transform) {
       if (open) return;
       const wax = inside && game.comb.waxEdges.has(edge);
       const [a, b] = EDGE_CORNERS[dirIndex].map((index) => corners[index]);
-      ctx.strokeStyle = wax ? '#e8b64c' : PALETTE.wall;
-      ctx.lineWidth = wax ? size * 0.24 : size * 0.17;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      if (wax) {
-        ctx.fillStyle = '#e8b64c';
-        ctx.beginPath();
-        ctx.arc((a.x + b.x) / 2, (a.y + b.y) / 2 + size * 0.16, size * 0.11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        ctx.beginPath();
-        ctx.arc((a.x + b.x) / 2 - size * 0.06, (a.y + b.y) / 2 - size * 0.04, size * 0.06, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      segments.push({ a, b, wax });
     });
+  }
+  // Soft drop shadow first, so the walls stand up off the comb floor.
+  for (const { a, b, wax } of segments) {
+    ctx.strokeStyle = 'rgba(124, 74, 18, 0.26)';
+    ctx.lineWidth = (wax ? size * 0.24 : size * 0.17) + 2;
+    ctx.beginPath();
+    ctx.moveTo(a.x + 2.5, a.y + 3.5);
+    ctx.lineTo(b.x + 2.5, b.y + 3.5);
+    ctx.stroke();
+  }
+  for (const { a, b, wax } of segments) {
+    ctx.strokeStyle = wax ? '#e8b64c' : PALETTE.wall;
+    ctx.lineWidth = wax ? size * 0.24 : size * 0.17;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    if (wax) {
+      ctx.fillStyle = '#e8b64c';
+      ctx.beginPath();
+      ctx.arc((a.x + b.x) / 2, (a.y + b.y) / 2 + size * 0.16, size * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.arc((a.x + b.x) / 2 - size * 0.06, (a.y + b.y) / 2 - size * 0.04, size * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -193,6 +350,118 @@ function drawTrail(ctx, game, transform) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Crumbled holes punch through the gold ribbon: the way back is gone. */
+function drawCollapsedHoles(ctx, game, transform) {
+  const { size, centreX, centreY } = transform;
+  for (const id of game.collapsed) {
+    const [q, r] = id.split(',').map(Number);
+    const point = cellToPixel({ q, r }, size);
+    const cx = centreX + point.x;
+    const cy = centreY + point.y;
+    ctx.fillStyle = '#4a2c0a';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + size * 0.05, size * 0.6, size * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2e1a05';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + size * 0.1, size * 0.42, size * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Flowers and grass tufts fringing the outside rim of the comb. */
+function drawRimDecoration(ctx, game, transform) {
+  const { size, centreX, centreY } = transform;
+  const radius = game.level.radius;
+  ctx.save();
+  roundRect(ctx, BOARD_AREA.x + 4, BOARD_AREA.y + 4, BOARD_AREA.width - 8, BOARD_AREA.height - 8, 20);
+  ctx.clip();
+  for (const cell of game.comb.cells) {
+    const rimDistance = Math.max(Math.abs(cell.q), Math.abs(cell.r), Math.abs(cell.q + cell.r));
+    if (rimDistance !== radius) continue;
+    const roll = cellHash(cell, 31);
+    if (roll > 0.42) continue;
+    const point = cellToPixel(cell, size);
+    const length = Math.hypot(point.x, point.y) || 1;
+    const out = size * (1.12 + cellHash(cell, 32) * 0.22);
+    const cx = centreX + point.x + (point.x / length) * out;
+    const cy = centreY + point.y + (point.y / length) * out;
+    if (roll < 0.2) {
+      // A little five-petal flower, pink or gold.
+      const petal = cellHash(cell, 33) < 0.5 ? PALETTE.pollen : PALETTE.gold;
+      for (let i = 0; i < 5; i++) {
+        const angle = (i / 5) * Math.PI * 2 + cellHash(cell, 34);
+        ctx.fillStyle = petal;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(angle) * size * 0.16, cy + Math.sin(angle) * size * 0.16, size * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fff7ed';
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // A tuft of grass: three blades leaning with the breeze.
+      ctx.strokeStyle = 'rgba(101, 163, 13, 0.75)';
+      ctx.lineWidth = Math.max(2, size * 0.06);
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx + i * size * 0.12, cy + size * 0.2);
+        ctx.quadraticCurveTo(
+          cx + i * size * 0.2,
+          cy - size * 0.1,
+          cx + i * size * 0.3 + size * 0.08,
+          cy - size * 0.34,
+        );
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** Four-point sparkles drifting around the gate, pollen and nectar. */
+function drawSparkles(ctx, game, transform, now) {
+  const { size, centreX, centreY } = transform;
+  const anchors = [
+    { cell: game.comb.exit, count: 6, spread: 1.5 },
+    ...[...game.pollenLeft].map((id) => {
+      const [q, r] = id.split(',').map(Number);
+      return { cell: { q, r }, count: 2, spread: 0.8 };
+    }),
+    ...[...game.nectarLeft].map((id) => {
+      const [q, r] = id.split(',').map(Number);
+      return { cell: { q, r }, count: 2, spread: 0.8 };
+    }),
+  ];
+  for (const { cell, count, spread } of anchors) {
+    const point = cellToPixel(cell, size);
+    for (let i = 0; i < count; i++) {
+      const seed = cellHash(cell, 40 + i);
+      const angle = seed * Math.PI * 2 + now / 1400;
+      const distance = size * spread * (0.45 + seed * 0.55);
+      const x = centreX + point.x + Math.cos(angle) * distance;
+      const y = centreY + point.y + Math.sin(angle) * distance * 0.8 - size * 0.2;
+      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(now / 320 + seed * 9));
+      const arm = size * 0.16 * twinkle + 2;
+      ctx.strokeStyle = `rgba(217, 119, 6, ${0.75 * twinkle})`;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y);
+      ctx.lineTo(x + arm, y);
+      ctx.moveTo(x, y - arm);
+      ctx.lineTo(x, y + arm);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255, 246, 221, ${0.9 * twinkle})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawHiveGate(ctx, game, transform, now) {
@@ -283,7 +552,25 @@ function drawBee(ctx, cx, cy, size, angle, now, ghost = false) {
     ctx.beginPath();
     ctx.ellipse(-size * 0.08, side * size * 0.42, size * 0.42, size * 0.2, side * 0.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.3, side * size * 0.3);
+    ctx.lineTo(size * 0.18, side * size * 0.52);
+    ctx.stroke();
     ctx.restore();
+  }
+  // Little legs tucked under the body.
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = Math.max(2, size * 0.06);
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    for (const offset of [-0.18, 0.08, 0.3]) {
+      ctx.beginPath();
+      ctx.moveTo(size * offset, side * size * 0.34);
+      ctx.lineTo(size * (offset - 0.1), side * size * 0.56);
+      ctx.stroke();
+    }
   }
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
@@ -296,6 +583,23 @@ function drawBee(ctx, cx, cy, size, angle, now, ghost = false) {
   for (const offset of [-0.28, 0.02]) {
     ctx.beginPath();
     ctx.ellipse(size * offset, 0, size * 0.13, size * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.beginPath();
+  ctx.ellipse(size * 0.14, -size * 0.2, size * 0.3, size * 0.13, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  // Antennae with round tips, feeling the way home.
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = Math.max(2, size * 0.055);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(size * 0.42, side * size * 0.14);
+    ctx.quadraticCurveTo(size * 0.66, side * size * 0.3, size * 0.78, side * size * 0.22);
+    ctx.stroke();
+    ctx.fillStyle = '#292524';
+    ctx.beginPath();
+    ctx.arc(size * 0.78, side * size * 0.22, size * 0.07, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = '#292524';
@@ -331,6 +635,25 @@ function drawWasp(ctx, cx, cy, size, angle, now) {
     ctx.ellipse(-size * 0.05, side * size * 0.4, size * 0.4, size * 0.17, side * 0.6, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Dangling legs and a proper stinger at the back.
+  ctx.strokeStyle = '#1c1917';
+  ctx.lineWidth = Math.max(2, size * 0.055);
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    for (const offset of [-0.16, 0.1, 0.3]) {
+      ctx.beginPath();
+      ctx.moveTo(size * offset, side * size * 0.3);
+      ctx.lineTo(size * (offset - 0.16), side * size * 0.54);
+      ctx.stroke();
+    }
+  }
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.52, 0);
+  ctx.lineTo(-size * 0.86, size * 0.1);
+  ctx.lineTo(-size * 0.86, -size * 0.1);
+  ctx.closePath();
+  ctx.fill();
   ctx.fillStyle = '#ea580c';
   ctx.beginPath();
   ctx.ellipse(0, 0, size * 0.56, size * 0.38, 0, 0, Math.PI * 2);
@@ -340,6 +663,19 @@ function drawWasp(ctx, cx, cy, size, angle, now) {
     ctx.beginPath();
     ctx.ellipse(size * offset, 0, size * 0.11, size * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath();
+  ctx.ellipse(size * 0.12, -size * 0.16, size * 0.26, size * 0.1, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  // Swept-back antennae, always hunting.
+  ctx.strokeStyle = '#1c1917';
+  ctx.lineWidth = Math.max(2, size * 0.05);
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(size * 0.4, side * size * 0.12);
+    ctx.quadraticCurveTo(size * 0.62, side * size * 0.34, size * 0.44, side * size * 0.46);
+    ctx.stroke();
   }
   ctx.strokeStyle = '#1c1917';
   ctx.lineWidth = 3;
@@ -433,6 +769,12 @@ function drawBackground(ctx) {
   gradient.addColorStop(1, '#ffe9b8');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // Morning sun warming the top-left corner.
+  const sun = ctx.createRadialGradient(90, 40, 10, 90, 40, 520);
+  sun.addColorStop(0, 'rgba(255, 214, 120, 0.4)');
+  sun.addColorStop(1, 'rgba(255, 214, 120, 0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   ctx.fillStyle = 'rgba(217, 119, 6, 0.07)';
   for (let row = 0; row < 9; row++) {
     for (let col = 0; col < 14; col++) {
@@ -442,6 +784,15 @@ function drawBackground(ctx) {
       ctx.fill();
     }
   }
+  // A whisper of vignette so the comb sits in warm light, not glare.
+  const vignette = ctx.createRadialGradient(
+    VIEW.width / 2, VIEW.height / 2, VIEW.height * 0.42,
+    VIEW.width / 2, VIEW.height / 2, VIEW.width * 0.72,
+  );
+  vignette.addColorStop(0, 'rgba(180, 120, 30, 0)');
+  vignette.addColorStop(1, 'rgba(180, 120, 30, 0.16)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 }
 
 export function levelCardRects() {
@@ -486,7 +837,7 @@ function drawTitle(ctx, game, now) {
   ctx.fillStyle = PALETTE.softInk;
   ctx.font = '600 19px system-ui, sans-serif';
   ctx.fillText('You are the bee. Cross six honeycomb mazes, melt wax shortcuts,', VIEW.width / 2, 212);
-  ctx.fillText('dodge sticky pools and wasps, and reach the glowing hive gate.', VIEW.width / 2, 240);
+  ctx.fillText('mind crumbling cells and honey currents, and reach the hive gate.', VIEW.width / 2, 240);
   drawBee(ctx, 238, 150, 54, Math.sin(now / 600) * 0.25, now);
   drawBee(ctx, 1046, 150, 44, Math.PI + Math.sin(now / 700) * 0.25, now);
   ctx.font = '800 19px system-ui, sans-serif';
@@ -515,7 +866,13 @@ function drawTitle(ctx, game, now) {
     ctx.fillText(level.name, rect.x + 102, rect.y + 48);
     ctx.fillStyle = PALETTE.softInk;
     ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(`${level.radius * 2 + 1} cells wide · ${level.meltCharges} melt · ${level.wasps} wasp${level.wasps === 1 ? '' : 's'}`, rect.x + 102, rect.y + 74);
+    ctx.fillText(`${level.radius * 2 + 1} cells wide · ${level.meltCharges} melt`, rect.x + 102, rect.y + 70);
+    const hazards = [
+      level.wasps > 0 ? `${level.wasps} wasp${level.wasps === 1 ? '' : 's'}` : null,
+      level.cracked > 0 ? `${level.cracked} cracked` : null,
+      level.currents > 0 ? `${level.currents} currents` : null,
+    ].filter(Boolean);
+    ctx.fillText(hazards.length > 0 ? hazards.join(' · ') : 'a gentle start', rect.x + 102, rect.y + 90);
     drawStars(ctx, rect.x + 150, rect.y + 112, game.stars[index], 0.9);
     ctx.textAlign = 'center';
   });
@@ -556,11 +913,12 @@ function drawComplete(ctx, game) {
     ['Time', formatTime(info.timeMs)],
     ['Steps', `${info.steps}  (par ${info.par})`],
     ['Pollen', `${info.pollen} / ${game.level.pollen}`],
+    ['Nectar', `${info.nectar} / ${game.level.nectar}${info.bestCombo > 1 ? ` · best x${info.bestCombo}` : ''}`],
     ['Melt left', String(game.meltCharges)],
     ['Score', `${info.score.toLocaleString('en-US')}  (pace +${info.paceBonus})`],
   ];
   rows.forEach(([label, value], index) => {
-    const y = 392 + index * 40;
+    const y = 384 + index * 36;
     ctx.textAlign = 'left';
     ctx.fillStyle = PALETTE.softInk;
     ctx.font = '700 19px system-ui, sans-serif';
@@ -618,10 +976,13 @@ export function drawGame(ctx, game, now) {
   ctx.strokeStyle = 'rgba(146, 90, 16, 0.3)';
   ctx.lineWidth = 2;
   ctx.stroke();
+  drawRimDecoration(ctx, game, transform);
   drawCells(ctx, game, transform, now);
-  drawStickyAndPollen(ctx, game, transform, now);
+  drawPickupsAndCurrents(ctx, game, transform, now);
   drawWalls(ctx, game, transform);
   drawTrail(ctx, game, transform);
+  drawCollapsedHoles(ctx, game, transform);
+  drawSparkles(ctx, game, transform, now);
   drawHiveGate(ctx, game, transform, now);
   drawActors(ctx, game, transform, now);
   drawParticlesAndFloaters(ctx, game, transform);
