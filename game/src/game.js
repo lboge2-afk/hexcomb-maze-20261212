@@ -61,6 +61,8 @@ export function startLevel(game, levelIndex) {
   game.bump = null;
   game.steps = 0;
   game.timeMs = 0;
+  game.score = 0;
+  game.trail = [{ ...comb.start }];
   game.started = false;
   game.meltCharges = level.meltCharges;
   game.pollenCollected = 0;
@@ -89,13 +91,38 @@ export function startLevel(game, levelIndex) {
   game.completeInfo = null;
   game.screen = SCREEN_PLAYING;
   revealAround(game, comb.start, 1);
+  game.score = 0; // the opening glimpse is free; points start with the walk
   return game;
 }
 
 function revealAround(game, centre, radius) {
   for (const cell of game.comb.cells) {
-    if (hexDistance(cell, centre) <= radius) game.explored.add(cellId(cell));
+    if (hexDistance(cell, centre) > radius) continue;
+    const id = cellId(cell);
+    if (!game.explored.has(id)) {
+      game.explored.add(id);
+      game.score += 10; // every newly explored cell pays ten points
+    }
   }
+}
+
+/**
+ * Pace bonus earned so far: up to eight points per par step, scaled by
+ * how much of the par route is done and whether the clock is beating a
+ * brisk 650 ms per step. It grows as a fast run progresses and fades
+ * when the bee dawdles, so the HUD score stays alive mid-route.
+ */
+export function paceBonus(game) {
+  if (!game.started || game.steps === 0 || game.timeMs <= 0) return 0;
+  const progress = Math.min(1, game.steps / game.comb.par);
+  const pace = Math.min(1, (650 * game.steps) / game.timeMs);
+  return Math.round(game.comb.par * 8 * progress * pace);
+}
+
+/** Explored-cell and pollen points plus the live pace bonus. */
+export function currentScore(game) {
+  const bonus = game.completeInfo ? game.completeInfo.paceBonus : paceBonus(game);
+  return game.score + bonus;
 }
 
 function addFloater(game, cell, text, colour) {
@@ -188,6 +215,7 @@ export function tryMelt(game, dirIndex = game.facing) {
 
 function arriveAtCell(game) {
   const id = cellId(game.bee);
+  game.trail.push({ ...game.bee });
   revealAround(game, game.bee, 1);
   game.visitCounts.set(id, (game.visitCounts.get(id) || 0) + 1);
   if (game.stickyLeft.has(id)) {
@@ -201,9 +229,10 @@ function arriveAtCell(game) {
   if (game.pollenLeft.has(id)) {
     game.pollenLeft.delete(id);
     game.pollenCollected += 1;
+    game.score += 150;
     revealAround(game, game.bee, 2);
     burstParticles(game, game.bee, 14, '#fde68a');
-    addFloater(game, game.bee, 'pollen! map revealed', '#b7791f');
+    addFloater(game, game.bee, 'pollen +150 · map revealed', '#b7791f');
     game.events.push('pollen');
   }
   if (id === cellId(game.comb.exit)) finishLevel(game);
@@ -223,6 +252,7 @@ function checkSting(game) {
   game.events.push('sting');
   game.anim = { from: { ...game.bee }, to: { ...game.previousCell }, t: 0, duration: 0.28 };
   game.bee = { ...game.previousCell };
+  game.trail.push({ ...game.bee });
   game.explored.add(cellId(game.bee));
 }
 
@@ -230,12 +260,15 @@ function finishLevel(game) {
   const stars = starsForRun(game.steps, game.comb.par);
   game.stars[game.levelIndex] = Math.max(game.stars[game.levelIndex], stars);
   saveStars(game.stars);
+  const bonus = paceBonus(game);
   game.completeInfo = {
     stars,
     steps: game.steps,
     par: game.comb.par,
     timeMs: game.timeMs,
     pollen: game.pollenCollected,
+    paceBonus: bonus,
+    score: game.score + bonus,
     final: game.levelIndex === LEVELS.length - 1,
   };
   game.screen = SCREEN_COMPLETE;
