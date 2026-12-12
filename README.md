@@ -14,11 +14,17 @@ inset comb map fills gold as you explore.
 Routes are decisions, not just corridors. Pale **wax walls** can be
 melted open with a limited number of charges, turning a long detour
 into a shortcut — if you spend them in the right place. **Pollen**
-flowers reveal the map around you. **Sticky honey** pools make a step
-count double, and patrolling **wasps** sting for five seconds and knock
-you back a cell. Dead ends you have already visited dim, so the comb
-keeps track of where you have been. Finish a comb to earn one to three
-stars against par; stars are saved between visits.
+flowers reveal the map around you. **Nectar** drops pay big points,
+and chaining drops inside a short combo window multiplies them up
+to x5. **Sticky honey** pools make a step count double, patrolling
+**wasps** sting for five seconds and knock you back a cell, and from
+the second comb on, **cracked cells** crumble away behind you — the
+way back is gone, so a wrong turn is a commitment. From the third
+comb, **honey currents** carry you one cell along their arrow,
+free of step cost but not always where you meant to go. Dead ends
+you have already visited dim, so the comb keeps track of where you
+have been. Finish a comb to earn one to three stars against par;
+stars are saved between visits.
 
 Everything is procedural: canvas art drawn in code, WebAudio bleeps
 synthesised per event, no images, no libraries, no network requests.
