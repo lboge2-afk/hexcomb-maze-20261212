@@ -49,6 +49,15 @@ const SOUNDS = {
     tone(1318, 0.18, 'sine', 0.08, 0.09);
   },
   sticky: () => tone(220, 0.3, 'sine', 0.09, 0, 130),
+  nectar: () => {
+    tone(1046, 0.1, 'sine', 0.08);
+    tone(1568, 0.16, 'sine', 0.08, 0.07);
+  },
+  crumble: () => {
+    tone(180, 0.35, 'triangle', 0.1, 0, 70);
+    tone(120, 0.3, 'triangle', 0.07, 0.08, 55);
+  },
+  current: () => tone(440, 0.3, 'sine', 0.07, 0, 990),
   sting: () => tone(1100, 0.28, 'sawtooth', 0.07, 0, 300),
   finish: () => {
     [523, 659, 784, 1046].forEach((note, index) => tone(note, 0.32, 'triangle', 0.11, index * 0.13));
