@@ -1,7 +1,8 @@
 // Seeded honeycomb maze generation: a spanning tree carved through the
 // hex cells, a few extra loops braided in so routes can differ, wax
-// walls left standing as meltable shortcuts, then sticky pools, pollen
-// and wasp patrols scattered away from the start and the hive gate.
+// walls left standing as meltable shortcuts, then sticky pools, pollen,
+// nectar drops, honey currents and cracked cells scattered away from
+// the start and the hive gate.
 import { DIRS, addCell, cellId, combCells, hexDistance, neighborsOf } from './hex.js';
 
 /** Small deterministic PRNG so every level seed always builds the same comb. */
@@ -28,7 +29,7 @@ export function isWaxBetween(comb, a, b) {
 }
 
 /** Breadth-first shortest route through open edges, or null when sealed. */
-export function shortestPath(comb, from, to) {
+export function shortestPath(comb, from, to, blockedIds = null) {
   const cameFrom = new Map([[cellId(from), null]]);
   const queue = [from];
   while (queue.length > 0) {
@@ -36,6 +37,7 @@ export function shortestPath(comb, from, to) {
     if (cellId(current) === cellId(to)) break;
     for (const { cell } of neighborsOf(current)) {
       if (!comb.cellSet.has(cellId(cell))) continue;
+      if (blockedIds && blockedIds.has(cellId(cell))) continue;
       if (cameFrom.has(cellId(cell))) continue;
       if (!isOpenBetween(comb, current, cell)) continue;
       cameFrom.set(cellId(cell), current);
@@ -146,6 +148,75 @@ function weightedPar(comb) {
   return dist.get(cellId(comb.exit)) ?? 0;
 }
 
+/**
+ * True when every cell that is not blocked stays reachable from the
+ * start through open edges. Cracked cells are only accepted while
+ * this holds with all of them removed, so even after every cracked
+ * cell crumbles the whole comb stays connected: no soft-lock, and
+ * the route home always survives the crumbling.
+ */
+function staysConnected(comb, blockedIds) {
+  const seen = new Set([cellId(comb.start)]);
+  const queue = [comb.start];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    for (const { cell } of neighborsOf(current)) {
+      const id = cellId(cell);
+      if (!comb.cellSet.has(id) || seen.has(id) || blockedIds.has(id)) continue;
+      if (!isOpenBetween(comb, current, cell)) continue;
+      seen.add(id);
+      queue.push(cell);
+    }
+  }
+  return comb.cells.every((cell) => blockedIds.has(cellId(cell)) || seen.has(cellId(cell)));
+}
+
+/**
+ * Scatter cracked cells one at a time, keeping the comb connected
+ * without them and never placing two side by side, so a crumble
+ * always costs the way back but never seals the bee in.
+ */
+function scatterCracked(comb, pool, taken, count) {
+  const cracked = [];
+  const blocked = new Set();
+  for (const cell of pool) {
+    if (cracked.length >= count) break;
+    const id = cellId(cell);
+    if (taken.has(id) || hexDistance(cell, comb.start) < 2) continue;
+    const touchesCracked = neighborsOf(cell).some(({ cell: next }) => blocked.has(cellId(next)));
+    if (touchesCracked) continue;
+    blocked.add(id);
+    if (!staysConnected(comb, blocked)) {
+      blocked.delete(id);
+      continue;
+    }
+    taken.add(id);
+    cracked.push(cell);
+  }
+  return cracked;
+}
+
+/**
+ * Honey currents: scattered cells with a flow direction. The arrow
+ * always points through an open edge, so stepping in usually carries
+ * the bee one cell onward; a wall melted shut is not a thing, but a
+ * crumbled landing cell can still stop the flow at run time.
+ */
+function scatterCurrents(comb, cells, random) {
+  const currents = [];
+  for (const cell of cells) {
+    const openDirs = DIRS.map((dir, dirIndex) => ({ dir, dirIndex }))
+      .filter(({ dir }) => {
+        const next = addCell(cell, dir);
+        return comb.cellSet.has(cellId(next)) && isOpenBetween(comb, cell, next);
+      })
+      .map(({ dirIndex }) => dirIndex);
+    if (openDirs.length === 0) continue;
+    currents.push({ cell, dirIndex: openDirs[Math.floor(random() * openDirs.length)] });
+  }
+  return currents;
+}
+
 export function generateComb(level) {
   const random = seededRandom(level.seed);
   const cells = combCells(level.radius);
@@ -179,7 +250,10 @@ export function generateComb(level) {
       exit = cell;
     }
   }
-  const comb = { level, cells, cellSet, start, exit, openEdges, waxEdges, sticky: [], pollen: [], waspPath: [] };
+  const comb = {
+    level, cells, cellSet, start, exit, openEdges, waxEdges,
+    sticky: [], pollen: [], nectar: [], currents: [], cracked: [], waspPath: [],
+  };
   const route = shortestPath(comb, start, exit);
   const onRoute = new Set((route || []).map(cellId));
   const scatterPool = shuffled(
@@ -203,6 +277,21 @@ export function generateComb(level) {
   };
   comb.sticky = scatter(level.sticky, true);
   comb.pollen = scatter(level.pollen, true);
+  // Half the nectar sweetens the main route, half tempts a detour.
+  comb.nectar = [
+    ...scatter(Math.ceil(level.nectar / 2), true),
+    ...scatter(Math.floor(level.nectar / 2), false),
+  ];
+  comb.currents = scatterCurrents(comb, scatter(level.currents, false), random);
+  // Half the cracked candidates come from the main route itself, so
+  // the way home crumbles behind a committed bee; the connectivity
+  // check in scatterCracked still guarantees a way through.
+  const routeCells = shuffled(
+    scatterPool.filter((cell) => onRoute.has(cellId(cell)) && !taken.has(cellId(cell))),
+    random,
+  );
+  const crackedPool = [...routeCells.slice(0, Math.ceil(level.cracked / 2)), ...scatterPool];
+  comb.cracked = scatterCracked(comb, crackedPool, taken, level.cracked);
   comb.par = weightedPar(comb);
   comb.waspPath = level.wasps > 0 ? waspPatrol(comb, random, 7 + level.radius) : [];
   comb.secondWaspPath = level.wasps > 1 ? waspPatrol(comb, random, 6 + level.radius) : [];
