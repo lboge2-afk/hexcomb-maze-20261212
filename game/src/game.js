@@ -1,7 +1,9 @@
 // Game state and rules for Hexcomb: the bee, the clock, the step count,
-// wax-melting, pollen, sticky honey, wasp stings and level completion.
-// Rendering reads this state; input and the screenshot staging drive it
-// through tryMove / tryMelt / updateGame only.
+// wax-melting, pollen, nectar combos, sticky honey, cracked cells that
+// crumble behind the bee, honey currents that carry her one cell on,
+// wasp stings and level completion. Rendering reads this state; input
+// and the screenshot staging drive it through tryMove / tryMelt /
+// updateGame only.
 import { DIRS, addCell, cellId, directionBetween, hexDistance } from './hex.js';
 import { LEVELS, starsForRun } from './levels.js';
 import { edgeId, generateComb, isOpenBetween, isWaxBetween } from './maze.js';
@@ -13,7 +15,12 @@ export const SCREEN_COMPLETE = 'complete';
 
 const MOVE_SECONDS = 0.16;
 const STICKY_MOVE_SECONDS = 0.34;
+const CURRENT_MOVE_SECONDS = 0.18;
 const WASP_STEP_SECONDS = 0.62;
+const NECTAR_POINTS = 200;
+const COMBO_WINDOW_SECONDS = 6;
+const MAX_COMBO = 5;
+const MAX_CURRENT_CHAIN = 4;
 
 function loadStars() {
   try {
@@ -66,10 +73,20 @@ export function startLevel(game, levelIndex) {
   game.started = false;
   game.meltCharges = level.meltCharges;
   game.pollenCollected = 0;
+  game.nectarCollected = 0;
+  game.comboCount = 0;
+  game.comboTimer = 0;
+  game.bestCombo = 0;
+  game.lastLeftCell = null;
+  game.currentChain = 0;
   game.explored = new Set([cellId(comb.start)]);
   game.visitCounts = new Map([[cellId(comb.start), 1]]);
   game.stickyLeft = new Set(comb.sticky.map(cellId));
   game.pollenLeft = new Set(comb.pollen.map(cellId));
+  game.nectarLeft = new Set(comb.nectar.map(cellId));
+  game.crackedLeft = new Set(comb.cracked.map(cellId));
+  game.collapsed = new Set();
+  game.currentByCell = new Map(comb.currents.map(({ cell, dirIndex }) => [cellId(cell), dirIndex]));
   game.meltedEdges = new Set();
   game.wasps = [comb.waspPath, comb.secondWaspPath]
     .filter((path) => path && path.length > 1)
@@ -154,6 +171,9 @@ export function tryMove(game, dirIndex) {
   }
   const target = addCell(game.bee, DIRS[dirIndex]);
   if (!game.comb.cellSet.has(cellId(target))) return bump(game, dirIndex, 'The comb ends here.');
+  if (game.collapsed.has(cellId(target))) {
+    return bump(game, dirIndex, 'Crumbled away. No way back through there.');
+  }
   if (isWaxBetween(game.comb, game.bee, target) && !game.meltedEdges.has(edgeId(game.bee, target))) {
     bump(game, dirIndex, game.meltCharges > 0 ? 'A wax wall. Press Space to melt it.' : 'A wax wall, and no melt charges left.');
     return 'wax';
@@ -163,6 +183,8 @@ export function tryMove(game, dirIndex) {
   }
   game.started = true;
   game.previousCell = { ...game.bee };
+  game.lastLeftCell = { ...game.bee };
+  game.currentChain = 0;
   const sticky = game.stickyLeft.has(cellId(target));
   game.anim = {
     from: { ...game.bee },
@@ -235,14 +257,83 @@ function arriveAtCell(game) {
     addFloater(game, game.bee, 'pollen +150 · map revealed', '#b7791f');
     game.events.push('pollen');
   }
-  if (id === cellId(game.comb.exit)) finishLevel(game);
-  else checkSting(game);
+  if (game.nectarLeft.has(id)) collectNectar(game);
+  if (id === cellId(game.comb.exit)) {
+    finishLevel(game);
+    return;
+  }
+  if (checkSting(game)) {
+    // Knocked back onto the cell she just left: it holds, this time.
+    game.lastLeftCell = null;
+    return;
+  }
+  crumbleBehind(game);
+  rideCurrent(game);
+}
+
+/**
+ * A nectar drop: big points, and chaining drops inside the combo
+ * window multiplies them — x2, x3, up to x5 — so a detour that
+ * strings drops together pays far more than picking them off slowly.
+ */
+function collectNectar(game) {
+  game.nectarLeft.delete(cellId(game.bee));
+  game.nectarCollected += 1;
+  game.comboCount = game.comboTimer > 0 ? Math.min(game.comboCount + 1, MAX_COMBO) : 1;
+  game.comboTimer = COMBO_WINDOW_SECONDS;
+  game.bestCombo = Math.max(game.bestCombo, game.comboCount);
+  const points = NECTAR_POINTS * game.comboCount;
+  game.score += points;
+  burstParticles(game, game.bee, 14, '#f59e0b');
+  addFloater(
+    game,
+    game.bee,
+    game.comboCount > 1 ? `nectar +${points} · combo x${game.comboCount}` : `nectar +${points}`,
+    '#b45309',
+  );
+  game.events.push('nectar');
+}
+
+/** The cracked cell the bee just left gives way: no way back. */
+function crumbleBehind(game) {
+  if (!game.lastLeftCell) return;
+  const left = game.lastLeftCell;
+  game.lastLeftCell = null;
+  if (!game.crackedLeft.has(cellId(left))) return;
+  game.crackedLeft.delete(cellId(left));
+  game.collapsed.add(cellId(left));
+  burstParticles(game, left, 12, '#a16207');
+  addFloater(game, left, 'crumbled!', '#92400e');
+  game.events.push('crumble');
+}
+
+/**
+ * A honey current carries the bee one cell along its arrow, free of
+ * step cost. Currents can chain, but the chain is capped so two
+ * arrows pointing at each other cannot trap her forever; a wall or
+ * a crumbled landing cell stops the flow where she stands.
+ */
+function rideCurrent(game) {
+  const dirIndex = game.currentByCell.get(cellId(game.bee));
+  if (dirIndex === undefined || game.currentChain >= MAX_CURRENT_CHAIN) return;
+  const target = addCell(game.bee, DIRS[dirIndex]);
+  const targetId = cellId(target);
+  if (!game.comb.cellSet.has(targetId) || game.collapsed.has(targetId)) return;
+  if (!isOpenBetween(game.comb, game.bee, target) && !game.meltedEdges.has(edgeId(game.bee, target))) return;
+  game.currentChain += 1;
+  game.previousCell = { ...game.bee };
+  game.lastLeftCell = { ...game.bee };
+  game.facing = dirIndex;
+  game.anim = { from: { ...game.bee }, to: { ...target }, t: 0, duration: CURRENT_MOVE_SECONDS };
+  game.bee = { ...target };
+  addFloater(game, game.bee, 'the current carries you', '#b45309');
+  game.events.push('current');
 }
 
 function checkSting(game) {
-  if (game.invulnerable > 0 || game.screen !== SCREEN_PLAYING) return;
+  if (game.invulnerable > 0 || game.screen !== SCREEN_PLAYING) return false;
   const stung = game.wasps.some((wasp) => cellId(wasp.cell) === cellId(game.bee));
-  if (!stung) return;
+  if (!stung) return false;
   game.timeMs += 5000;
   game.stingFlash = 0.55;
   game.invulnerable = 1.6;
@@ -254,6 +345,7 @@ function checkSting(game) {
   game.bee = { ...game.previousCell };
   game.trail.push({ ...game.bee });
   game.explored.add(cellId(game.bee));
+  return true;
 }
 
 function finishLevel(game) {
@@ -267,6 +359,8 @@ function finishLevel(game) {
     par: game.comb.par,
     timeMs: game.timeMs,
     pollen: game.pollenCollected,
+    nectar: game.nectarCollected,
+    bestCombo: game.bestCombo,
     paceBonus: bonus,
     score: game.score + bonus,
     final: game.levelIndex === LEVELS.length - 1,
@@ -310,17 +404,20 @@ export function updateGame(game, dt) {
   game.floaters = game.floaters.filter((floater) => floater.t < 1.5);
   if (game.screen !== SCREEN_PLAYING) return;
   if (game.started) game.timeMs += dt * 1000;
+  if (game.comboTimer > 0) {
+    game.comboTimer -= dt;
+    if (game.comboTimer <= 0) game.comboCount = 0;
+  }
   if (game.anim) {
     game.anim.t += dt / game.anim.duration;
     if (game.anim.t >= 1) {
       game.anim = null;
       arriveAtCell(game);
+      // A queued step survives a current ride: it fires once she lands.
       if (game.screen === SCREEN_PLAYING && game.queuedDir >= 0 && !game.anim) {
         const queued = game.queuedDir;
         game.queuedDir = -1;
         tryMove(game, queued);
-      } else {
-        game.queuedDir = -1;
       }
     }
   }
