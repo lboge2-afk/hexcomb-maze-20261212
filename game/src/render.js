@@ -77,9 +77,13 @@ function drawCells(ctx, game, transform, now) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
     if (visited && id !== cellId(game.comb.exit)) {
-      ctx.fillStyle = 'rgba(180, 83, 9, 0.55)';
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.75)';
       ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.13, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.21, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 246, 221, 0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.09, 0, Math.PI * 2);
       ctx.fill();
     }
     if (id === cellId(game.comb.start)) {
@@ -163,16 +167,78 @@ function drawWalls(ctx, game, transform) {
   }
 }
 
+/** The walked route as one thick gold ribbon, readable at a glance. */
+function drawTrail(ctx, game, transform) {
+  if (!game.trail || game.trail.length < 2) return;
+  const { size, centreX, centreY } = transform;
+  const points = game.trail.map((cell) => {
+    const point = cellToPixel(cell, size);
+    return { x: centreX + point.x, y: centreY + point.y };
+  });
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [width, colour] of [
+    [size * 0.4, 'rgba(180, 83, 9, 0.5)'],
+    [size * 0.24, 'rgba(245, 158, 11, 0.9)'],
+    [size * 0.1, 'rgba(255, 246, 221, 0.9)'],
+  ]) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    points.forEach((point, index) => {
+      if (index === 0) ctx.moveTo(point.x, point.y);
+      else ctx.lineTo(point.x, point.y);
+    });
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawHiveGate(ctx, game, transform, now) {
   const { size, centreX, centreY } = transform;
   const point = cellToPixel(game.comb.exit, size);
   const cx = centreX + point.x;
   const cy = centreY + point.y;
   const pulse = 1 + Math.sin(now / 240) * 0.1;
+  // Beacon: a soft radial glow plus a vertical beam of light rising
+  // from the gate, so home is unmissable even in a still screenshot.
+  const glow = ctx.createRadialGradient(cx, cy, size * 0.2, cx, cy, size * 2.3);
+  glow.addColorStop(0, 'rgba(245, 158, 11, 0.55)');
+  glow.addColorStop(0.55, 'rgba(251, 191, 36, 0.28)');
+  glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 2.3, 0, Math.PI * 2);
+  ctx.fill();
+  const beamTop = Math.max(BOARD_AREA.y + 6, cy - size * 3.6);
+  const beamBottom = Math.min(BOARD_AREA.y + BOARD_AREA.height - 6, cy + size * 2.6);
+  const beam = ctx.createLinearGradient(0, beamTop, 0, beamBottom);
+  beam.addColorStop(0, 'rgba(245, 158, 11, 0)');
+  beam.addColorStop(0.45, 'rgba(245, 158, 11, 0.36)');
+  beam.addColorStop(0.58, 'rgba(245, 158, 11, 0.62)');
+  beam.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(cx - size * 0.3, beamTop);
+  ctx.lineTo(cx + size * 0.3, beamTop);
+  ctx.lineTo(cx + size * 0.72, cy + size * 0.7);
+  ctx.lineTo(cx + size * 0.3, beamBottom);
+  ctx.lineTo(cx - size * 0.3, beamBottom);
+  ctx.lineTo(cx - size * 0.72, cy + size * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 246, 221, 0.85)';
+  ctx.lineWidth = Math.max(4, size * 0.12);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx, beamTop + size * 0.5);
+  ctx.lineTo(cx, Math.min(beamBottom - size * 0.4, cy + size * 1.7));
+  ctx.stroke();
   for (let ring = 3; ring >= 1; ring--) {
-    hexPath(ctx, cx, cy, size * 0.34 * ring * pulse);
-    ctx.strokeStyle = `rgba(217, 119, 6, ${0.25 + (3 - ring) * 0.3})`;
-    ctx.lineWidth = 3.5;
+    hexPath(ctx, cx, cy, size * 0.38 * ring * pulse);
+    ctx.strokeStyle = `rgba(217, 119, 6, ${0.4 + (3 - ring) * 0.3})`;
+    ctx.lineWidth = 5;
     ctx.stroke();
   }
   // Little stacked hive: three amber arcs with a dark doorway.
@@ -186,17 +252,17 @@ function drawHiveGate(ctx, game, transform, now) {
   ctx.beginPath();
   ctx.ellipse(cx, cy + size * 0.3, size * 0.15, size * 0.2, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.font = `900 ${Math.max(13, size * 0.42)}px system-ui, sans-serif`;
-  const labelWidth = ctx.measureText('HIVE').width + 18;
-  roundRect(ctx, cx - labelWidth / 2, cy - size * 1.32, labelWidth, size * 0.58, 9);
-  ctx.fillStyle = 'rgba(255, 246, 221, 0.95)';
+  ctx.font = `900 ${Math.max(16, size * 0.52)}px system-ui, sans-serif`;
+  const labelWidth = ctx.measureText('HIVE').width + 24;
+  roundRect(ctx, cx - labelWidth / 2, cy - size * 1.5, labelWidth, size * 0.72, 10);
+  ctx.fillStyle = PALETTE.honey;
   ctx.fill();
-  ctx.strokeStyle = PALETTE.amber;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
-  ctx.fillStyle = PALETTE.ink;
+  ctx.fillStyle = '#fff6dd';
   ctx.textAlign = 'center';
-  ctx.fillText('HIVE', cx, cy - size * 0.9);
+  ctx.fillText('HIVE', cx, cy - size * 0.98);
   ctx.textAlign = 'left';
 }
 
@@ -491,9 +557,10 @@ function drawComplete(ctx, game) {
     ['Steps', `${info.steps}  (par ${info.par})`],
     ['Pollen', `${info.pollen} / ${game.level.pollen}`],
     ['Melt left', String(game.meltCharges)],
+    ['Score', `${info.score.toLocaleString('en-US')}  (pace +${info.paceBonus})`],
   ];
   rows.forEach(([label, value], index) => {
-    const y = 404 + index * 44;
+    const y = 392 + index * 40;
     ctx.textAlign = 'left';
     ctx.fillStyle = PALETTE.softInk;
     ctx.font = '700 19px system-ui, sans-serif';
@@ -554,6 +621,7 @@ export function drawGame(ctx, game, now) {
   drawCells(ctx, game, transform, now);
   drawStickyAndPollen(ctx, game, transform, now);
   drawWalls(ctx, game, transform);
+  drawTrail(ctx, game, transform);
   drawHiveGate(ctx, game, transform, now);
   drawActors(ctx, game, transform, now);
   drawParticlesAndFloaters(ctx, game, transform);
