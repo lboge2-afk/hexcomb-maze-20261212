@@ -20,6 +20,7 @@ export const PALETTE = {
   wall: '#7c4a12',
   sticky: '#ea7c28',
   pollen: '#ec4899',
+  nectar: '#f97316',
   wasp: '#dc2626',
   leaf: '#65a30d',
 };
@@ -35,7 +36,7 @@ export function roundRect(ctx, x, y, width, height, radius) {
 }
 
 function statPill(ctx, x, label, value, accent) {
-  const width = 118;
+  const width = 106;
   roundRect(ctx, x, 14, width, 52, 14);
   ctx.fillStyle = PALETTE.paper;
   ctx.fill();
@@ -51,9 +52,9 @@ function statPill(ctx, x, label, value, accent) {
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillText(label, x + 32, 33);
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = '800 22px system-ui, sans-serif';
+  ctx.font = '800 20px system-ui, sans-serif';
   ctx.fillText(value, x + 32, 58);
-  return x + width + 10;
+  return x + width + 8;
 }
 
 export function drawTopBar(ctx, game) {
@@ -71,6 +72,8 @@ export function drawTopBar(ctx, game) {
   x = statPill(ctx, x, 'PAR', String(game.comb.par), PALETTE.softInk);
   x = statPill(ctx, x, 'MELT', '●'.repeat(game.meltCharges) + '○'.repeat(Math.max(0, game.level.meltCharges - game.meltCharges)), PALETTE.gold);
   x = statPill(ctx, x, 'POLLEN', `${game.pollenCollected} / ${game.level.pollen}`, PALETTE.pollen);
+  const combo = game.comboCount > 1 && game.comboTimer > 0 ? ` x${game.comboCount}` : '';
+  x = statPill(ctx, x, 'NECTAR', `${game.nectarCollected} / ${game.level.nectar}${combo}`, PALETTE.nectar);
   statPill(ctx, x, 'SCORE', currentScore(game).toLocaleString('en-US'), PALETTE.honey);
 }
 
@@ -105,6 +108,7 @@ function drawCombMap(ctx, game, x, y, width, height, now) {
     ctx.closePath();
     const id = cellId(cell);
     if (id === cellId(game.comb.exit)) ctx.fillStyle = PALETTE.honey;
+    else if (game.collapsed.has(id)) ctx.fillStyle = '#5b3a0e';
     else if (game.explored.has(id)) ctx.fillStyle = PALETTE.gold;
     else ctx.fillStyle = '#f3e2b3';
     ctx.fill();
@@ -206,7 +210,7 @@ function drawCompass(ctx, game, x, y, width, height, now) {
   const away = hexDistance(game.bee, game.comb.exit);
   ctx.fillStyle = PALETTE.ink;
   ctx.font = '800 21px system-ui, sans-serif';
-  ctx.fillText(away === 0 ? 'You are home!' : `${away} cells away`, x + 116, centreY - 2);
+  ctx.fillText(away === 0 ? 'You are home!' : `${away} cell${away === 1 ? '' : 's'} away`, x + 116, centreY - 2);
   ctx.fillStyle = PALETTE.softInk;
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillText('follow the glowing gate', x + 116, centreY + 22);
@@ -215,7 +219,7 @@ function drawCompass(ctx, game, x, y, width, height, now) {
 function legendRow(ctx, x, y, drawIcon, label) {
   drawIcon(x + 14, y);
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.font = '600 14px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(label, x + 40, y + 5);
 }
@@ -260,6 +264,49 @@ function drawLegend(ctx, game, x, y, width, height) {
       ctx.fill();
     }, 'pollen — reveals the map around you'],
     [(cx, cy) => {
+      ctx.fillStyle = PALETTE.nectar;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 11);
+      ctx.bezierCurveTo(cx + 8, cy - 2, cx + 9, cy + 3, cx + 6, cy + 7);
+      ctx.bezierCurveTo(cx + 3, cy + 11, cx - 3, cy + 11, cx - 6, cy + 7);
+      ctx.bezierCurveTo(cx - 9, cy + 3, cx - 8, cy - 2, cx, cy - 11);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.beginPath();
+      ctx.arc(cx - 3, cy + 3, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }, 'nectar — chain drops for combo points'],
+    [(cx, cy) => {
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 11, cy - 8);
+      ctx.lineTo(cx - 3, cy - 1);
+      ctx.lineTo(cx - 8, cy + 6);
+      ctx.moveTo(cx - 3, cy - 1);
+      ctx.lineTo(cx + 5, cy - 4);
+      ctx.lineTo(cx + 11, cy + 3);
+      ctx.moveTo(cx - 3, cy - 1);
+      ctx.lineTo(cx + 2, cy + 9);
+      ctx.stroke();
+    }, 'cracked comb — crumbles behind you'],
+    [(cx, cy) => {
+      ctx.strokeStyle = PALETTE.amber;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy);
+      ctx.lineTo(cx + 8, cy);
+      ctx.stroke();
+      ctx.fillStyle = PALETTE.amber;
+      ctx.beginPath();
+      ctx.moveTo(cx + 14, cy);
+      ctx.lineTo(cx + 4, cy - 6);
+      ctx.lineTo(cx + 4, cy + 6);
+      ctx.closePath();
+      ctx.fill();
+    }, 'honey current — carries you one cell'],
+    [(cx, cy) => {
       ctx.fillStyle = PALETTE.wasp;
       ctx.beginPath();
       ctx.ellipse(cx, cy, 13, 9, 0, 0, Math.PI * 2);
@@ -268,28 +315,28 @@ function drawLegend(ctx, game, x, y, width, height) {
       ctx.fillRect(cx - 3, cy - 9, 5, 18);
     }, 'wasp — a sting adds 5 seconds'],
   ];
-  rows.forEach(([icon, label], index) => legendRow(ctx, x + 14, y + 58 + index * 34, icon, label));
+  rows.forEach(([icon, label], index) => legendRow(ctx, x + 14, y + 52 + index * 27, icon, label));
 }
 
 function drawControls(ctx, x, y, width, height) {
   panel(ctx, x, y, width, height, 'CONTROLS');
   ctx.fillStyle = PALETTE.ink;
-  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.font = '600 14px system-ui, sans-serif';
   const lines = [
     'Q E A D Z C  walk the six ways',
     'Arrows walk too · click a neighbour',
     'Space  melt the wax wall you face',
     'R restart · P pause · M mute',
   ];
-  lines.forEach((line, index) => ctx.fillText(line, x + 18, y + 56 + index * 24));
+  lines.forEach((line, index) => ctx.fillText(line, x + 18, y + 48 + index * 21));
 }
 
 export function drawSidebar(ctx, game, now) {
   const { x, width } = SIDEBAR;
-  drawCombMap(ctx, game, x, 88, width, 252, now);
-  drawCompass(ctx, game, x, 352, width, 100, now);
-  drawLegend(ctx, game, x, 464, width, 176);
-  drawControls(ctx, x, 652, width, 130);
+  drawCombMap(ctx, game, x, 88, width, 232, now);
+  drawCompass(ctx, game, x, 328, width, 92, now);
+  drawLegend(ctx, game, x, 428, width, 232);
+  drawControls(ctx, x, 668, width, 114);
 }
 
 export function drawMessage(ctx, game) {
