@@ -2,7 +2,7 @@
 // filling comb map, the hive compass and the legend. Everything the
 // player needs to read at a glance lives here, in honey colours.
 import { cellId, cellToPixel, hexCorners, hexDistance } from './hex.js';
-import { formatTime } from './game.js';
+import { currentScore, formatTime } from './game.js';
 
 export const VIEW = { width: 1280, height: 800 };
 export const BOARD_AREA = { x: 18, y: 88, width: 864, height: 694 };
@@ -70,7 +70,8 @@ export function drawTopBar(ctx, game) {
   x = statPill(ctx, x, 'STEPS', String(game.steps), PALETTE.leaf);
   x = statPill(ctx, x, 'PAR', String(game.comb.par), PALETTE.softInk);
   x = statPill(ctx, x, 'MELT', '●'.repeat(game.meltCharges) + '○'.repeat(Math.max(0, game.level.meltCharges - game.meltCharges)), PALETTE.gold);
-  statPill(ctx, x, 'POLLEN', `${game.pollenCollected} / ${game.level.pollen}`, PALETTE.pollen);
+  x = statPill(ctx, x, 'POLLEN', `${game.pollenCollected} / ${game.level.pollen}`, PALETTE.pollen);
+  statPill(ctx, x, 'SCORE', currentScore(game).toLocaleString('en-US'), PALETTE.honey);
 }
 
 function panel(ctx, x, y, width, height, title) {
@@ -87,7 +88,7 @@ function panel(ctx, x, y, width, height, title) {
 }
 
 /** The inset map: explored cells fill with gold as the bee walks. */
-function drawCombMap(ctx, game, x, y, width, height) {
+function drawCombMap(ctx, game, x, y, width, height, now) {
   panel(ctx, x, y, width, height, 'COMB MAP — fills gold');
   const radius = game.level.radius;
   const size = Math.min((width - 36) / (Math.sqrt(3) * (2 * radius + 1)), (height - 64) / (1.5 * (2 * radius) + 2));
@@ -111,6 +112,51 @@ function drawCombMap(ctx, game, x, y, width, height) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  // The exit on the map is a proper hive marker, not one orange cell:
+  // a white halo, a pulsing amber ring, stacked hive arcs, a doorway
+  // and a HIVE tag, so home reads at a glance however small the map is.
+  const exitPoint = cellToPixel(game.comb.exit, size);
+  const exitX = centreX + exitPoint.x;
+  const exitY = centreY + exitPoint.y;
+  const markerR = Math.max(11, size * 0.95);
+  const ringPulse = 1 + Math.sin(now / 240) * 0.12;
+  ctx.beginPath();
+  ctx.arc(exitX, exitY, markerR * 1.28 * ringPulse, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(exitX, exitY, markerR, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff6dd';
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.amber;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#b45309';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.ellipse(exitX, exitY + markerR * 0.42 - i * markerR * 0.34,
+      markerR * (0.66 - i * 0.15), markerR * 0.27, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#451a03';
+  ctx.beginPath();
+  ctx.ellipse(exitX, exitY + markerR * 0.44, markerR * 0.22, markerR * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = '900 11px system-ui, sans-serif';
+  const tagWidth = ctx.measureText('HIVE').width + 14;
+  const tagX = Math.min(Math.max(exitX - tagWidth / 2, x + 8), x + width - tagWidth - 8);
+  const tagY = Math.max(exitY - markerR - 24, y + 38);
+  roundRect(ctx, tagX, tagY, tagWidth, 18, 8);
+  ctx.fillStyle = PALETTE.honey;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#fff6dd';
+  ctx.textAlign = 'center';
+  ctx.fillText('HIVE', tagX + tagWidth / 2, tagY + 13);
+  ctx.textAlign = 'left';
   const beePoint = cellToPixel(game.bee, size);
   ctx.beginPath();
   ctx.arc(centreX + beePoint.x, centreY + beePoint.y, Math.max(4, size * 0.42), 0, Math.PI * 2);
@@ -240,7 +286,7 @@ function drawControls(ctx, x, y, width, height) {
 
 export function drawSidebar(ctx, game, now) {
   const { x, width } = SIDEBAR;
-  drawCombMap(ctx, game, x, 88, width, 252);
+  drawCombMap(ctx, game, x, 88, width, 252, now);
   drawCompass(ctx, game, x, 352, width, 100, now);
   drawLegend(ctx, game, x, 464, width, 176);
   drawControls(ctx, x, 652, width, 130);
